@@ -102,21 +102,22 @@ int main() {
             gui_setHumidity(humidity);
             gui_setPressure(pressure);
 
-        // Touch abfragen
+    	// Touch abfragen
         LCD_TouchPosition_t touchPosition = {0, 0};
         if (R_SUCCESS(LCD_TouchGetPosition(&touchPosition))) {
             uint16_t x_new = touchPosition.x;
             uint16_t y_new = touchPosition.y;
 
-            if (x_new != 0 || y_new != 480) {
-                // Alten Cursor löschen
-                LCD_SetForegroundColor(ColorBlack);
-                LCD_Rect(x_old - 5, y_old - 5, 30, 30);
+            // Laut Leguan-Doku ist (0, 0) "nicht beruehrt"
+            if (x_new != 0 || y_new != 0) {
+                // Alten 5x5-Punkt nur loeschen, wenn schon einer gezeichnet wurde
+                if (x_old != 0 || y_old != 0) {
+                    gui_clearTouch(x_old, y_old);
+                }
 
-                // GUI informieren
                 gui_touch(x_new, y_new);
 
-                // Roten Punkt zeichnen (Touch-Visualisierung)
+                // Neuen roten Touch-Punkt zeichnen
                 LCD_SetForegroundColor(ColorRed);
                 LCD_Rect(x_new, y_new, 5, 5);
 

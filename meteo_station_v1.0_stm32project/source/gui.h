@@ -21,6 +21,13 @@ void gui_update(void);
 /* Touch-Event an GUI weitergeben */
 void gui_touch(uint16_t x, uint16_t y);
 
+/*LightMode/DarkModes */
+void setLightMode(void);
+void setDarkMode(void);
+void updateModeButtons(void);
+color_t gui_getBgColor(void);
+void gui_clearTouch(uint16_t x, uint16_t y);
+
 /* Werte setzen (später mit echten Sensordaten) */
 void gui_setTemperature(float t);
 void gui_setHumidity(float h);

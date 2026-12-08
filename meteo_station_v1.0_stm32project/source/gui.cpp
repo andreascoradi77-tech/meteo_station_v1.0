@@ -14,16 +14,16 @@ static char g_timeBuf[16] = "--:--:--";
 // =====================================================================
 // Farben – alle vom Typ color_t (nicht uint32_t!)
 // =====================================================================
-static const color_t COL_BG         = ColorBlack;
-static const color_t COL_HEADER_BG  = ColorBlue;
-static const color_t COL_HEADER_FG  = ColorWhite;   // falls ColorWhite nicht existiert: ColorBlue
-static const color_t COL_BOX_BG     = ColorBlack;
-static const color_t COL_BOX_BORDER = ColorBlue;
-static const color_t COL_TEXT       = ColorWhite;   // falls ColorWhite nicht existiert: ColorBlue
-static const color_t COL_VALUE      = ColorRed;     // falls ColorYellow existiert: ColorYellow
-static const color_t COL_BTN_BG     = ColorBlue;
-static const color_t COL_BTN_FG     = ColorWhite;
-static const color_t COL_BTN_PRESS  = ColorGreen;
+static color_t COL_BG         = ColorBlack;
+static color_t COL_HEADER_BG  = ColorBlue;
+static color_t COL_HEADER_FG  = ColorWhite;
+static color_t COL_BOX_BG     = ColorBlack;
+static color_t COL_BOX_BORDER = ColorBlue;
+static color_t COL_TEXT       = ColorWhite;
+static color_t COL_VALUE      = ColorRed; 
+static color_t COL_BTN_BG     = ColorBlue;
+static color_t COL_BTN_FG     = ColorWhite;
+static color_t COL_BTN_PRESS  = ColorGreen;
 
 
 // =====================================================================
@@ -45,7 +45,7 @@ result_t LCD_EmptyRect(uint16_t x, uint16_t y, uint16_t width,
     R_TRY(LCD_Rect(x, y + height - border_width, width, border_width));   // Bottom
     R_TRY(LCD_Rect(x + width - border_width, y, border_width, height));   // Right
 
-    LCD_SetBackgroundColor(ColorBlack);
+    LCD_SetBackgroundColor(COL_BG);
     return RESULT_SUCCESS;
 }
 
@@ -66,6 +66,12 @@ public:
         return tx >= m_x && tx < m_x + m_w &&
                ty >= m_y && ty < m_y + m_h;
     }
+    
+    bool overlaps(uint16_t rx, uint16_t ry, uint16_t rw, uint16_t rh) const {
+        return !(rx + rw <= m_x || rx >= m_x + m_w ||
+                 ry + rh <= m_y || ry >= m_y + m_h);
+    }
+    
     void setVisible(bool v) { m_visible = v; }
     bool isVisible() const { return m_visible; }
 
@@ -80,21 +86,25 @@ protected:
 class Label : public Widget {
 public:
     Label(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
-          const char* text, color_t color)
-        : Widget(x, y, w, h), m_text(text), m_color(color) {}
+          const char* text, color_t color, color_t bgColor = ColorBlack)
+        : Widget(x, y, w, h), m_text(text), m_color(color), m_bgColor(bgColor) {}
 
     void setText(const char* text) { m_text = text; }
     void setColor(color_t c) { m_color = c; }
+    void setBgColor(color_t bg) { m_bgColor = bg; }
 
     void draw() override {
         if (!m_visible) return;
         LCD_SetForegroundColor(m_color);
+        LCD_SetBackgroundColor(m_bgColor);
         LCD_String(m_x, m_y, const_cast<char*>(m_text));
+        LCD_SetBackgroundColor(COL_BG);
     }
 
 private:
     const char* m_text;
     color_t m_color;
+    color_t m_bgColor;
 };
 
 // =====================================================================
@@ -147,13 +157,20 @@ public:
     Button(uint16_t x, uint16_t y, uint16_t w, uint16_t h,
            const char* text, Callback cb)
         : Widget(x, y, w, h), m_text(text), m_cb(cb), m_pressed(false) {}
-
+        
+	bool overlaps(uint16_t rx, uint16_t ry, uint16_t rw, uint16_t rh) const {
+        return !(rx + rw <= m_x || rx >= m_x + m_w ||
+                 ry + rh <= m_y || ry >= m_y + m_h);
+    }
     void draw() override {
         if (!m_visible) return;
-        LCD_SetForegroundColor(m_pressed ? COL_BTN_PRESS : COL_BTN_BG);
+        color_t btnColor = m_pressed ? COL_BTN_PRESS : COL_BTN_BG;
+        LCD_SetForegroundColor(btnColor);
         LCD_Rect(m_x, m_y, m_w, m_h);
         LCD_SetForegroundColor(COL_BTN_FG);
+        LCD_SetBackgroundColor(btnColor);
         LCD_String(m_x + 10, m_y + 20, const_cast<char*>(m_text));
+        LCD_SetBackgroundColor(COL_BG);
     }
 
     bool handleTouch(uint16_t tx, uint16_t ty) override {
@@ -181,7 +198,7 @@ private:
 class Page {
 public:
     static const uint8_t MAX_WIDGETS = 16;
-
+    
     Page() : m_count(0) {}
 
     void addWidget(Widget* w) {
@@ -190,6 +207,15 @@ public:
     void drawAll() {
         for (uint8_t i = 0; i < m_count; ++i) m_widgets[i]->draw();
     }
+    
+    void redrawOverlapping(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+        for (uint8_t i = 0; i < m_count; ++i) {
+            if (m_widgets[i]->isVisible() && m_widgets[i]->overlaps(x, y, w, h)) {
+                m_widgets[i]->draw();
+            }
+        }
+    }
+    
     bool handleTouch(uint16_t tx, uint16_t ty) {
         for (int i = m_count - 1; i >= 0; --i)
             if (m_widgets[i]->handleTouch(tx, ty)) return true;
@@ -209,6 +235,11 @@ private:
 // =====================================================================
 class Gui {
 public:
+	
+	void redrawArea(uint16_t x, uint16_t y, uint16_t w, uint16_t h) {
+        if (m_active < m_count) m_pages[m_active]->redrawOverlapping(x, y, w, h);
+    }
+	
     static const uint8_t MAX_PAGES = 4;
 
     Gui() : m_count(0), m_active(0) {}
@@ -225,7 +256,10 @@ public:
         if (m_pages[m_active]) {
             LCD_SetForegroundColor(COL_BG);
             LCD_Rect(0, 0, SCREEN_W, SCREEN_H);
+            LCD_SetForegroundColor(COL_HEADER_BG);
+    		LCD_Rect(0, 0, SCREEN_W, 50);
             m_pages[m_active]->setVisible(true);
+            updateModeButtons();
             m_pages[m_active]->drawAll();
         }
     }
@@ -233,6 +267,8 @@ public:
     void handleTouch(uint16_t x, uint16_t y) {
         if (m_active < m_count) m_pages[m_active]->handleTouch(x, y);
     }
+    
+
 
 private:
     Page* m_pages[MAX_PAGES];
@@ -246,10 +282,11 @@ private:
 static Gui    g_gui;
 static Page   g_page0;
 static Page   g_page1;
+static bool   g_isLightMode = false ;
 
 // Page 0 – Hauptseite
-static Label   lbl_title0(20, 10, 400, 30, "WETTERSTATION", COL_HEADER_FG);
-static Label   lbl_time(660, 15, 130, 30, g_timeBuf, COL_HEADER_FG);
+static Label   lbl_title0(20, 10, 400, 30, "WETTERSTATION", COL_HEADER_FG, COL_HEADER_BG);
+static Label   lbl_time(660, 15, 130, 30, g_timeBuf, COL_HEADER_FG, COL_HEADER_BG);
 static ValueDisplay vd_temp( 20,  80, 240, 130, "Temperatur",  "C");
 static ValueDisplay vd_hum (280,  80, 240, 130, "Luftfeuchte", "%");
 static ValueDisplay vd_pres(540,  80, 240, 130, "Luftdruck",   "hPa");
@@ -257,14 +294,41 @@ static ValueDisplay vd_pres(540,  80, 240, 130, "Luftdruck",   "hPa");
 static void onNav1() { g_gui.setActivePage(1); }
 static void onNav0() { g_gui.setActivePage(0); }
 
-static Button btn_toP1(20, 380, 220, 70, "Details",       onNav1);
-static Button btn_dummy(280, 380, 220, 70, "Seite 3",     NULL);
-static Button btn_dummy2(540, 380, 220, 70, "Einstellungen", NULL);
+void setLightMode() { 
+
+	if (!g_isLightMode){
+        COL_BG     = ColorWhite;
+        COL_BOX_BG = ColorWhite;
+        COL_TEXT   = ColorBlack;
+		g_isLightMode = true;
+	}
+
+	g_gui.setActivePage(1); }
+
+
+
+void setDarkMode() { 
+        COL_BG     = ColorBlack;
+        COL_BOX_BG = ColorBlack;
+        COL_TEXT   = ColorWhite;
+
+	if (g_isLightMode){
+		g_isLightMode = false;
+	}
+
+	g_gui.setActivePage(1); }
+
+
+
+
+static Button btn_toP1(20, 380, 220, 70, "Einstellungen",       onNav1);
+static Button btn_dummy(280, 380, 220, 70, "not in use",     NULL);
+static Button btn_dummy2(540, 380, 220, 70, "not in use", NULL);
 
 // Page 1 – Detailseite
-static Label  lbl_title1(20, 10, 400, 30, "DETAILS", COL_HEADER_FG);
-static Label  lbl_info  (40, 100, 700, 30, "Details kommen spaeter hierhin.", COL_TEXT);
-
+static Label  lbl_title1(20, 10, 400, 30, "Einstellungen", COL_HEADER_FG, COL_HEADER_BG);
+static Button btn_lightMode  (20, 100, 260, 70, "light Mode", setLightMode);
+static Button btn_darkMode  (20, 100, 260, 70, "Dark Mode", setDarkMode);
 static Button btn_back  (20, 380, 220, 70, "< Zurueck", onNav0);
 
 // =====================================================================
@@ -287,7 +351,9 @@ extern "C" void gui_init(void) {
     g_page0.addWidget(&lbl_time); 
 
     g_page1.addWidget(&lbl_title1);
-    g_page1.addWidget(&lbl_info);
+    g_page1.addWidget(&btn_lightMode);
+	g_page1.addWidget(&btn_darkMode);
+
     g_page1.addWidget(&btn_back);
     g_page1.addWidget(&lbl_time); 
 
@@ -315,4 +381,39 @@ extern "C" void gui_setPressure(float p) {
 extern "C" void gui_setTime(const char* timeStr) {
     snprintf(g_timeBuf, sizeof(g_timeBuf), "%s", timeStr);
     lbl_time.draw();   // ? immer zeichnen, da auf beiden Pages
+}
+
+extern "C" void updateModeButtons (void) {
+	if (g_isLightMode) {
+    btn_darkMode.setVisible(true);
+    btn_lightMode.setVisible(false);
+	} else {
+	btn_darkMode.setVisible(false);
+    btn_lightMode.setVisible(true);
+	}
+}
+
+extern "C" color_t gui_getBgColor(void){
+	return COL_BG; 
+}
+
+extern "C" void gui_clearTouch(uint16_t x, uint16_t y) {
+    uint16_t w = (x + 5 <= SCREEN_W) ? 5 : (SCREEN_W - x);
+    uint16_t h = (y + 5 <= SCREEN_H) ? 5 : (SCREEN_H - y);
+    if (w == 0 || h == 0) return;
+
+    if (y < 50) {
+        uint16_t hHeader = (y + h <= 50) ? h : (50 - y);
+        LCD_SetForegroundColor(COL_HEADER_BG);
+        LCD_Rect(x, y, w, hHeader);
+        if (y + h > 50) {
+            LCD_SetForegroundColor(COL_BG);
+            LCD_Rect(x, 50, w, (y + h) - 50);
+        }
+    } else {
+        LCD_SetForegroundColor(COL_BG);
+        LCD_Rect(x, y, w, h);
+    }
+
+    g_gui.redrawArea(x, y, w, h);
 }
